@@ -31,3 +31,4 @@ Thumbs.db
 !releases/**
 
 .env
+release_and_versioning_guide.md
