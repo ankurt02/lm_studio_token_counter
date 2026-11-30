@@ -7,7 +7,7 @@ class BackendProcessManager {
 
   String get _backendExePath {
     final exeDir = File(Platform.resolvedExecutable).parent.path;
-    return p.join(exeDir, 'token_backend.exe');
+    return p.join(exeDir, 'token_counter_backend.exe');
   }
 
   Future<bool> _isPort8080Open() async {
@@ -46,7 +46,7 @@ class BackendProcessManager {
       _backendProcess = null;
     }
     if (Platform.isWindows) {
-      await Process.run('taskkill', ['/F', '/IM', 'token_backend.exe']);
+      await Process.run('taskkill', ['/F', '/IM', 'token_counter_backend.exe']);
     }
   }
 }

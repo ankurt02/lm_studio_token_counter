@@ -5,6 +5,7 @@ import 'package:tray_manager/tray_manager.dart';
 import 'package:window_manager/window_manager.dart';
 import 'screens/dashboard.screen.dart';
 import 'services/backend.process.dart';
+import 'package:path/path.dart' as p;
 
 final backendManager = BackendProcessManager();
 
@@ -49,12 +50,13 @@ class _TokenCounterAppState extends State<TokenCounterApp>
   }
 
   Future<void> _initSystemTray() async {
+    final exeDir = File(Platform.resolvedExecutable).parent.path;
     final iconPath = Platform.isWindows
-        ? 'assets/app_icon.ico'
+        ? p.join(exeDir, 'data', 'flutter_assets', 'assets', 'app_icon.ico')
         : 'assets/app_icon.png';
 
     await trayManager.setIcon(iconPath);
-    await trayManager.setToolTip('Token Counter (Tracking LM Studio)');
+    await trayManager.setToolTip('Token Counter — LM Studio Telemetry');
     await trayManager.setContextMenu(
       Menu(
         items: [

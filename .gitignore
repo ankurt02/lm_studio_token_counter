@@ -1,20 +1,33 @@
-# Python
+# Python Virtual Environments & Cache
 venv/
 .venv/
 __pycache__/
 *.pyc
 .pytest_cache/
 
-# Local SQLite database files
+# PyInstaller & Build Artifacts
+backend/build/
+backend/dist/
+*.spec
+*.exe
+*.zip
+
+# Local SQLite databases
 backend/data/*.db
 backend/data/*.db-wal
 backend/data/*.db-shm
 
-backend/venv/
+# Flutter Build Artifacts
+frontend/build/
+frontend/.dart_tool/
 
-# VS Code / OS
+# VS Code / OS junk
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Allow packaged release archives in releases/
+!releases/
+!releases/**
 
 .env
