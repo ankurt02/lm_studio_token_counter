@@ -1,8 +1,8 @@
 enum TimeRange {
-  oneDay('1d', '1D'),
-  oneWeek('7d', '1W'),
-  oneMonth('30d', '1M'),
-  oneYear('1y', '1Y'),
+  oneDay('1d', 'Today'),
+  oneWeek('7d', 'Week'),
+  oneMonth('30d', 'Month'),
+  oneYear('1y', 'Year'),
   allTime('all', 'All');
 
   final String apiValue;

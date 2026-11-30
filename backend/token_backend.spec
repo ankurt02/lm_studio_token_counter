@@ -5,7 +5,7 @@ a = Analysis(
     ['run.py'],
     pathex=[],
     binaries=[],
-    datas=[],
+    datas=[('app/db/schema.sql', 'app/db')],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

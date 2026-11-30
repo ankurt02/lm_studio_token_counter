@@ -1,9 +1,10 @@
 import 'package:data_table_2/data_table_2.dart';
-import 'package:fl_chart/fl_chart.dart';
+import 'package:fl_chart/fl_chart.dart' hide TooltipDirection;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:frontend/services/api.client.dart';
+// import 'package:frontend/services/api.client.dart';
+import '../widgets/side.tooltip.dart';
 import 'package:intl/intl.dart';
 import '../models/telemetry.models.dart';
 import '../providers/dashboard.providers.dart';
@@ -248,26 +249,32 @@ class DashboardScreen extends ConsumerWidget {
           },
         ),
         _LiveKpiCard(
-          title: 'Input Tokens',
-          icon: Icons.input_rounded,
-          accent: const Color(0xFF06B6D4),
-          valueBuilder: (ref) {
-            final inp = ref.watch(
-              overviewProvider.select((a) => a.valueOrNull?.inputTokens),
-            );
-            return inp != null ? _intFmt.format(inp) : '—';
-          },
-          subtitleBuilder: (ref) {
-            final inp = ref.watch(
-              overviewProvider.select((a) => a.valueOrNull?.inputTokens),
-            );
-            final total = ref.watch(
-              overviewProvider.select((a) => a.valueOrNull?.totalTokens),
-            );
-            if (inp == null || total == null || total == 0) return 'Prompt context';
-            return '${((inp / total) * 100).toStringAsFixed(1)}% of total';
-          },
-        ),
+       title: 'Input Tokens',
+       icon: Icons.input_rounded,
+       accent: const Color(0xFF06B6D4),
+       tooltipMessage:
+           'Counts exact prompt tokens sent to the model. ',
+       tooltipStatus:
+           'LM Studio\'s context bar may appear slightly higher because it also includes hidden system & chat-template wrapper tokens.',
+       valueBuilder: (ref) {
+         final inp = ref.watch(
+           overviewProvider.select((a) => a.valueOrNull?.inputTokens),
+         );
+         return inp != null ? _intFmt.format(inp) : '—';
+       },
+       subtitleBuilder: (ref) {
+         final inp = ref.watch(
+           overviewProvider.select((a) => a.valueOrNull?.inputTokens),
+         );
+         final total = ref.watch(
+           overviewProvider.select((a) => a.valueOrNull?.totalTokens),
+         );
+         if (inp == null || total == null || total == 0) {
+           return 'Prompt context';
+         }
+         return '${((inp / total) * 100).toStringAsFixed(1)}% of total';
+       },
+     ), 
         _LiveKpiCard(
           title: 'Output Tokens',
           icon: Icons.output_rounded,
@@ -811,6 +818,8 @@ class _LiveKpiCard extends StatelessWidget {
   final Color accent;
   final String Function(WidgetRef ref) valueBuilder;
   final String Function(WidgetRef ref) subtitleBuilder;
+  final String? tooltipMessage;
+  final String? tooltipStatus;
 
   const _LiveKpiCard({
     required this.title,
@@ -818,48 +827,103 @@ class _LiveKpiCard extends StatelessWidget {
     required this.accent,
     required this.valueBuilder,
     required this.subtitleBuilder,
+    this.tooltipMessage,
+    this.tooltipStatus,
   });
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
-      width: 280,
+    final card = SizedBox(
+      width: 265,
       child: Card(
         child: Padding(
           padding: const EdgeInsets.all(18),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
+            children: [
               Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: <Widget>[
-                  Text(title, style: TextStyle(color: Colors.grey.shade400, fontSize: 13)),
-                  Icon(icon, color: accent, size: 20),
+                children: [
+                  Container(
+                    padding: const EdgeInsets.all(6),
+                    decoration: BoxDecoration(
+                      color: accent.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: Icon(icon, size: 18, color: accent),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: Colors.white.withValues(alpha: 0.72),
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+                  if (tooltipMessage != null)
+                    Container(
+                      width: 20,
+                      height: 20,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Colors.amber.withValues(alpha: 0.12),
+                        border: Border.all(
+                          color: Colors.amber.withValues(alpha: 0.45),
+                          width: 1,
+                        ),
+                      ),
+                      child: const Icon(
+                        Icons.question_mark_rounded,
+                        size: 12,
+                        color: Color(0xFFFFE082),
+                      ),
+                    ),
                 ],
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 14),
               Consumer(
-                builder: (_, ref, __) => Text(
-                  valueBuilder(ref),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w700),
-                ),
+                builder: (context, ref, _) {
+                  return Text(
+                    valueBuilder(ref),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 24,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  );
+                },
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 4),
               Consumer(
-                builder: (_, ref, __) => Text(
-                  subtitleBuilder(ref),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12, color: Colors.grey.shade400),
-                ),
+                builder: (context, ref, _) {
+                  return Text(
+                    subtitleBuilder(ref),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: Colors.white.withValues(alpha: 0.55),
+                    ),
+                  );
+                },
               ),
             ],
           ),
         ),
       ),
     );
+
+    if (tooltipMessage != null) {
+      return SideTooltip(
+        message: tooltipMessage!,
+        messageStatus: tooltipStatus,
+        direction: TooltipDirection.bottom,
+        child: card,
+      );
+    }
+
+    return card;
   }
 }
 

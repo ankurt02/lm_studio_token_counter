@@ -1,6 +1,7 @@
 import json
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from typing import Any
@@ -11,16 +12,9 @@ from app.db.repository import TelemetryRepository, utc_now_iso
 from app.services.broadcaster import EventBroadcaster
 from app.services.dedup import ProxyDeduplicator
 
-import subprocess
-import shutil
-import time
-import json
-from datetime import datetime, timezone
 
-def utc_now_iso():
-    return datetime.now(timezone.utc).isoformat()
-
-def parse_lms_log_line(line: str) -> dict | None:
+def parse_lms_log_line(line: str) -> dict[str, Any] | None:
+    """Extract metadata-only token telemetry from an `lms log stream --json` line."""
     try:
         root = json.loads(line)
     except Exception:
@@ -31,8 +25,8 @@ def parse_lms_log_line(line: str) -> dict | None:
 
     # LM Studio wraps its prediction telemetry inside a "data" envelope
     inner = root.get("data") if isinstance(root.get("data"), dict) else root
-    
-    # We only care about completed prediction output events
+
+    # Only process completed prediction output events
     event_type = inner.get("type") or root.get("type")
     if event_type and event_type != "llm.prediction.output":
         return None
@@ -41,7 +35,7 @@ def parse_lms_log_line(line: str) -> dict | None:
         inner.get("modelIdentifier")
         or inner.get("model")
         or root.get("modelIdentifier")
-        or "qwen2.5-coder-3b-instruct"
+        or "unknown-model"
     )
 
     stats = inner.get("stats") if isinstance(inner.get("stats"), dict) else {}
@@ -69,31 +63,38 @@ def parse_lms_log_line(line: str) -> dict | None:
     if in_tok == 0 and out_tok == 0:
         return None
 
-    # Convert timeToFirstTokenSec to milliseconds if present
-    ttft_sec = float(stats.get("timeToFirstTokenSec") or stats.get("time_to_first_token") or 0.0)
+    ttft_sec = float(
+        stats.get("timeToFirstTokenSec") or stats.get("time_to_first_token") or 0.0
+    )
 
     return {
         "model_id": str(model_id),
         "input_tokens": in_tok,
         "output_tokens": out_tok,
         "total_tokens": total_tok,
-        "tokens_per_second": float(stats.get("tokensPerSecond") or stats.get("tokens_per_second") or 0.0),
-        "ttft_ms": ttft_sec * 1000.0,
-        "stop_reason": str(stats.get("stopReason") or stats.get("stop_reason") or "eosFound"),
+        "tokens_per_second": float(
+            stats.get("tokensPerSecond") or stats.get("tokens_per_second") or 0.0
+        ),
+        "ttft_ms": round(ttft_sec * 1000.0, 1),
+        "stop_reason": str(
+            stats.get("stopReason") or stats.get("stop_reason") or "eosFound"
+        ),
     }
-    
-    
+
+
 def get_active_models(lm_studio_url: str) -> list[dict[str, Any]]:
-    """Query currently loaded models via `lms ps --json`, falling back to REST /api/v0/models."""
+    """Query currently loaded models via `lms ps --json`, falling back to REST."""
     lms_bin = shutil.which("lms")
     if lms_bin:
         try:
+            creation_flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
             proc = subprocess.run(
                 [lms_bin, "ps", "--json"],
                 capture_output=True,
                 text=True,
                 timeout=3.0,
                 check=False,
+                creationflags=creation_flags,
             )
             if proc.returncode == 0 and proc.stdout.strip():
                 parsed = json.loads(proc.stdout)
@@ -104,7 +105,6 @@ def get_active_models(lm_studio_url: str) -> list[dict[str, Any]]:
         except Exception:
             pass
 
-    # Fallback: LM Studio native REST endpoint
     try:
         resp = httpx.get(f"{lm_studio_url}/api/v0/models", timeout=1.5)
         if resp.status_code == 200:
@@ -130,6 +130,7 @@ class LmsLogCollector:
         self.broadcaster = broadcaster
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
+        self._skip_next_output = False
 
     def start(self) -> None:
         if self._thread and self._thread.is_alive():
@@ -143,8 +144,10 @@ class LmsLogCollector:
 
     def stop(self) -> None:
         self._stop_event.set()
-        
+
     def _run_loop(self) -> None:
+        creation_flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+
         while not self._stop_event.is_set():
             lms_bin = shutil.which("lms")
             if not lms_bin:
@@ -161,24 +164,51 @@ class LmsLogCollector:
                     encoding="utf-8",
                     errors="replace",
                     bufsize=1,
+                    creationflags=creation_flags,
                 )
 
                 assert proc.stdout is not None
                 for line in proc.stdout:
                     if self._stop_event.is_set():
                         break
-                    
+
                     raw_line = line.strip()
                     if not raw_line:
                         continue
 
-                    # 🔍 DEBUG: Print every raw line from LM Studio CLI
-                    print(f"[collector DEBUG] Raw: {raw_line}")
+                    # 1. Inspect incoming prompt events to catch LM Studio's internal auto-title call
+                    try:
+                        peek = json.loads(raw_line)
+                        inner = (
+                            peek.get("data")
+                            if isinstance(peek.get("data"), dict)
+                            else peek
+                        )
+                        if inner.get("type") == "llm.prediction.input":
+                            prompt_text = str(inner.get("input") or "").lower()
+                            if "title" in prompt_text and (
+                                "conversation" in prompt_text
+                                or "chat" in prompt_text
+                                or "summarize" in prompt_text
+                            ):
+                                self._skip_next_output = True
+                            else:
+                                self._skip_next_output = False
+                            continue
+                    except Exception:
+                        pass
 
+                    # 2. Parse the completed generation output
                     event = parse_lms_log_line(raw_line)
                     if not event:
                         continue
 
+                    # 3. Drop the output if it belonged to the hidden auto-title call
+                    if self._skip_next_output:
+                        self._skip_next_output = False
+                        continue
+
+                    # 4. Skip if this completion already arrived via /agent/<name>/v1 proxy
                     if self.dedup.consume_if_duplicate(
                         event["model_id"], event["output_tokens"]
                     ):
@@ -197,7 +227,6 @@ class LmsLogCollector:
                         timestamp=ts,
                     )
                     if row_id:
-                        print(f"[collector] Logged {event['total_tokens']} tokens ({event['model_id']})")
                         self.broadcaster.publish(
                             "token_logged",
                             {
@@ -207,13 +236,8 @@ class LmsLogCollector:
                                 **event,
                             },
                         )
-
-                if proc.stderr:
-                    err_out = proc.stderr.read().strip()
-                    if err_out:
-                        print(f"[collector] lms log stream stderr: {err_out}")
-            except Exception as exc:
-                print(f"[collector] error: {exc}")
+            except Exception:
+                pass
             finally:
                 if proc and proc.poll() is None:
                     proc.terminate()
