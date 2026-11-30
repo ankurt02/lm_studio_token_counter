@@ -32,3 +32,4 @@ Thumbs.db
 
 .env
 release_and_versioning_guide.md
+release-script.ps1

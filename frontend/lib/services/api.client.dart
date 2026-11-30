@@ -62,6 +62,7 @@ class TelemetryApiClient {
 
     final res = await _dio.get('/api/stats/overview', queryParameters: params);
     return OverviewStats.fromJson(_asJsonMap(res.data));
+    
   }
 
   Future<List<TimeseriesBucket>> fetchTimeseries({
